@@ -1,0 +1,162 @@
+<!DOCTYPE html> 
+<html lang="de"> 
+	<head>
+		<meta charset="UTF-8"> 
+		<meta name="viewport" content="width=device-width, initial-scale=1"> 
+		<title>Lichter auf einer Kreisbahn mit Toon Shading</title> 
+		<link rel="stylesheet" href="style.css"> 
+		<script src="ext/gl-matrix.js"></script>
+		<script src="GVT_Src_vertexData_plane.js"></script>
+		<script src="GVT_Src_vertexData_sphere.js"></script>
+		<script src="GVT_Src_vertexData_torus.js"></script>
+		<script src="BEL_Src_tpl.js"></script>
+		<script type="x-shader/x-vertex" id="vertexshader">
+			attribute vec3 aPosition;
+			attribute vec3 aNormal;
+
+			uniform mat4 uPMatrix;
+			uniform mat4 uMVMatrix;
+			uniform mat3 uNMatrix;
+
+			//uniform vec4 uColor;
+			//Aufgabe 8: vColor durch Position und Normale ersetzt.
+			varying vec3 vPosition; //Aufgabe 8
+			varying vec3 vNormal; //Aufgabe 8
+
+			//Aufgabe 8: Beleuchtungsberechnung in den Fragment-Shader verschoben.
+			void main(){
+				// Calculate vertex position in eye coordinates.
+				vec4 tPosition = uMVMatrix * vec4(aPosition, 1.0);
+				// Calculate projektion.
+				gl_Position = uPMatrix * tPosition;
+
+				vec3 tNormal = normalize(uNMatrix * aNormal);
+
+				vPosition = tPosition.xyz; //Aufgabe 8
+				vNormal = tNormal; //Aufgabe 8
+			}
+		</script>
+		<script type="x-shader/x-fragment" id="fragmentshader">
+			precision mediump float;
+
+			varying vec3 vPosition; //Aufgabe 8
+			varying vec3 vNormal; //Aufgabe 8
+			uniform bool uToon; //Aufgabe 8
+			uniform bool uMarker; //Aufgabe 8
+			uniform vec4 uColor; //Aufgabe 8
+
+			//Aufgabe 8: Folgende Beleuchtungsvariablen aus dem Vertex-Shader übernommen.
+			// Ambient light.
+			uniform vec3 ambientLight;
+
+			// Pointlights.
+			const int MAX_LIGHT_SOURCES = 2; //Aufgabe 8
+			struct LightSource {
+				bool isOn;
+				vec3 position;
+				vec3 color;
+			};
+			uniform LightSource light[MAX_LIGHT_SOURCES];
+
+			// Material.
+			struct PhongMaterial {
+				vec3 ka;
+				vec3 kd;
+				vec3 ks;
+				float ke;
+			};
+			uniform PhongMaterial material;
+
+			//Aufgabe 8: Toon-Shading (neue Funktion).
+			float toonIntensity(float intensity) {
+				if (intensity > 0.85) return 1.0;
+				if (intensity > 0.55) return 0.7;
+				if (intensity > 0.25) return 0.4;
+				if (intensity > 0.0) return 0.12;
+				return 0.0;
+			}
+
+			// Phong illumination for single light source,
+			// no ambient light.
+			vec3 phong(vec3 p, vec3 n, vec3 v, LightSource l) {
+				vec3 s = normalize(l.position - p); //Aufgabe 8
+				float diffuse = max(dot(n, s), 0.0); //Aufgabe 8
+				vec3 r = reflect(-s, n); //Aufgabe 8
+				float specular = 0.0; //Aufgabe 8
+				if (diffuse > 0.0) specular = pow(max(dot(r, v), 0.0), material.ke); //Aufgabe 8
+
+				//Aufgabe 8: Lichtintensitaeten fuer Toon-Shading abstufen.
+				if (uToon) {
+					diffuse = toonIntensity(diffuse);
+					specular = step(0.55, specular) * 0.65;
+				}
+				return l.color * (material.kd * diffuse + material.ks * specular); //Aufgabe 8
+			}
+
+			// Phong illumination for multiple light sources
+			vec3 phong(vec3 p, vec3 n, vec3 v) {
+
+				// Calculate ambient light.
+				vec3 result = material.ka * ambientLight;
+
+				// Add light from all light sources.
+				for(int j=0; j < MAX_LIGHT_SOURCES; j++){
+					if(light[j].isOn){
+						result += phong(p, n, v, light[j]);
+					}
+				}
+				return result;
+			}
+
+			void main() {
+				if (uMarker) { gl_FragColor = uColor; return; } //Aufgabe 8
+				vec3 n = normalize(vNormal); //Aufgabe 8
+				// Calculate view vector.
+				vec3 v = normalize(-vPosition); //Aufgabe 8
+				gl_FragColor = vec4(clamp(phong(vPosition, n, v), 0.0, 1.0), 1.0); //Aufgabe 8
+			}
+		</script>
+	</head>
+	<body onload="app.start()">
+		<header>
+			<h1>Lichter auf einer Kreisbahn mit Toon Shading</h1>
+		</header>
+		<main>
+			<section class="panel viewer">
+				<canvas id="canvas" width="1000" height="600"></canvas> 
+				<div class="status">
+					<span>Shader: <strong id="mode">Phong Shading</strong></span>
+					<span>Lichtwinkel: <strong id="angle">0°</strong></span>
+				</div>
+			</section>
+			<section class="panel controls">
+				<div>
+					<h2>Steuerung</h2>
+					<table>
+						<tr><td>L / l</td><td>Beide Lichter um 10° bewegen</td></tr>
+						<tr><td>T / t</td><td>Toon Shading umschalten</td></tr>
+						<tr><td>C</td><td>Kamera um die Szene drehen</td></tr>
+						<tr><td>H / D</td><td>Kamerahöhe / Abstand ändern</td></tr>
+						<tr><td>X / Y / Z</td><td>Torus drehen</td></tr>
+						<tr><td>S</td><td>Torus skalieren</td></tr>
+						<tr><td>O / F / P</td><td>Projektion wechseln</td></tr>
+						<tr><td>V / B</td><td>Öffnungswinkel / Projektionsgröße ändern</td></tr>
+					</table>
+					<p class="hint">Shift kehrt die Richtung der Kamera- und Modellsteuerung um, nicht die Lichtbewegung.</p>
+				</div>
+				<div>
+					<h2>Umsetzung und Erweiterung</h2>
+					<p>Zwei Punktlichter bewegen sich auf einer horizontalen Kreisbahn mit 180° Winkelversatz. Die gelben und orangefarbenen Kugeln markieren ihre Weltpositionen. Die Kamera verändert diese Positionen nicht.</p>
+					<p>Die Erweiterung Toon Shading ist umgesetzt: Im Fragment-Shader werden diffuse und spekulare Lichtanteile abgestuft. Die Materialfarben bleiben erhalten.</p>
+					<h2>Quellen und Material</h2>
+					<p>GVT-Kursskript, Kapitel 13 und 14, BEL-Programmtemplate und Geometriedateien.</p>
+					<p>
+						<a href="https://de.wikipedia.org/wiki/Cel_Shading">Cel Shading – Wikipedia</a><br>
+						<a href="https://en.wikibooks.org/wiki/GLSL_Programming/Unity/Toon_Shading">GLSL Programming – Toon Shading</a><br>
+						<a href="https://webglsamples.org/toon-shading/toon-shading.html">WebGL Toon-Shading-Demo</a>
+					</p>
+				</div>
+			</section>
+		</main>
+	</body>
+</html>
